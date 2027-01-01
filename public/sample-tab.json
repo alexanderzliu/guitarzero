@@ -4,7 +4,7 @@
   "artist": "Sample",
   "ppq": 480,
   "timeSignature": [4, 4],
-  "tuning": [62, 59, 55, 50, 43, 38],
+  "tuning": [38, 43, 50, 55, 59, 62],
   "tempoMap": [{ "tick": 0, "bpm": 80 }],
   "sections": [
     {

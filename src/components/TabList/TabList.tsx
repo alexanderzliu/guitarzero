@@ -8,9 +8,10 @@ interface TabListProps {
   tabs: TabMetadata[];
   onSelectTab: (id: string) => void;
   onImportTab: () => void;
+  onAddSample: () => void;
 }
 
-export function TabList({ tabs, onSelectTab, onImportTab }: TabListProps) {
+export function TabList({ tabs, onSelectTab, onImportTab, onAddSample }: TabListProps) {
   return (
     <div className="bg-[#1a1614] border border-[#292524] rounded p-5">
       <div className="flex items-center justify-between mb-4">
@@ -33,6 +34,12 @@ export function TabList({ tabs, onSelectTab, onImportTab }: TabListProps) {
             className="px-5 py-3 bg-[#dc2626] hover:bg-[#ef4444] text-[#f5f0e6] rounded font-display tracking-wide text-sm transition-all hover:shadow-[0_0_20px_rgba(220,38,38,0.5)]"
           >
             IMPORT YOUR FIRST TAB
+          </button>
+          <button
+            onClick={onAddSample}
+            className="block mx-auto mt-3 text-sm text-[#d97706] hover:text-[#fbbf24] underline"
+          >
+            or try the built-in practice tab
           </button>
         </div>
       ) : (

@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { getAudioCapture } from '../lib/audio/audioCapture';
 import type { AudioCapture } from '../lib/audio/audioCapture';
-import type { PitchDetectionResult, AudioConfig, OnsetEvent } from '../types';
+import type { PitchDetectionResult, AudioConfig, NoteAttack, OnsetEvent } from '../types';
 
 export interface AudioInputState {
   isRunning: boolean;
@@ -24,11 +24,13 @@ export interface UseAudioInputReturn extends AudioInputState {
   getAudioContext: () => AudioContext | null;
   getCurrentTime: () => number;
   /**
-   * Drain all unprocessed onset events since the last call.
-   * Uses a queue to avoid missing multiple onsets between RAF ticks.
+   * Take all note attacks received since the last call.
+   * Queued rather than kept in state so none are lost between animation frames.
    */
-  drainOnsets: () => OnsetEvent[] | null;
+  drainNotes: () => NoteAttack[];
 }
+
+const MAX_NOTE_QUEUE = 100;
 
 export function useAudioInput(config?: Partial<AudioConfig>): UseAudioInputReturn {
   const initialConfigRef = useRef(config);
@@ -47,8 +49,7 @@ export function useAudioInput(config?: Partial<AudioConfig>): UseAudioInputRetur
   });
 
   const audioCaptureRef = useRef<AudioCapture | null>(null);
-  const onsetQueueRef = useRef<OnsetEvent[]>([]);
-  const MAX_ONSET_QUEUE = 100;
+  const noteQueueRef = useRef<NoteAttack[]>([]);
 
   const refreshDevices = useCallback(async () => {
     try {
@@ -71,13 +72,11 @@ export function useAudioInput(config?: Partial<AudioConfig>): UseAudioInputRetur
       setState((s) => ({ ...s, currentLevel: level }));
     },
     onOnset: (onset: OnsetEvent) => {
-      // Queue synchronously so the game engine can drain reliably (no RAF misses).
-      onsetQueueRef.current.push(onset);
-      if (onsetQueueRef.current.length > MAX_ONSET_QUEUE) {
-        onsetQueueRef.current.splice(0, onsetQueueRef.current.length - MAX_ONSET_QUEUE);
-      }
-      // Also update state for any React components that need it
       setState((s) => ({ ...s, lastOnset: onset }));
+    },
+    onNote: (note: NoteAttack) => {
+      noteQueueRef.current.push(note);
+      if (noteQueueRef.current.length > MAX_NOTE_QUEUE) noteQueueRef.current.shift();
     },
     onStateChange: (newState: 'starting' | 'running' | 'stopped' | 'error') => {
       setState((s) => ({
@@ -155,7 +154,7 @@ export function useAudioInput(config?: Partial<AudioConfig>): UseAudioInputRetur
 
   const stop = useCallback(() => {
     audioCaptureRef.current?.stop();
-    onsetQueueRef.current.length = 0;
+    noteQueueRef.current.length = 0;
     setState((s) => ({
       ...s,
       isRunning: false,
@@ -172,10 +171,7 @@ export function useAudioInput(config?: Partial<AudioConfig>): UseAudioInputRetur
     return audioCaptureRef.current?.getCurrentTime() ?? 0;
   }, []);
 
-  const drainOnsets = useCallback((): OnsetEvent[] | null => {
-    if (onsetQueueRef.current.length === 0) return null;
-    return onsetQueueRef.current.splice(0, onsetQueueRef.current.length);
-  }, []);
+  const drainNotes = useCallback((): NoteAttack[] => noteQueueRef.current.splice(0), []);
 
   return {
     ...state,
@@ -185,6 +181,6 @@ export function useAudioInput(config?: Partial<AudioConfig>): UseAudioInputRetur
     refreshDevices,
     getAudioContext,
     getCurrentTime,
-    drainOnsets,
+    drainNotes,
   };
 }

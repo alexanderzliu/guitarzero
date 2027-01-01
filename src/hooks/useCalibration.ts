@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useAudioInput } from './useAudioInput';
+import { getAudioCapture } from '../lib/audio/audioCapture';
 import { saveCalibration, loadCalibration } from '../lib/storage/calibrationStorage';
 
 // ============================================================================
@@ -334,6 +335,8 @@ export function useCalibration(): UseCalibrationReturn {
       finalOffset,
       state.collectedSamples
     );
+    // Audio may already be running; don't wait for a restart to use the new offset.
+    getAudioCapture().setInputOffset(finalOffset);
 
     cancelCalibration();
   }, [state.collectedSamples, getFinalOffset, cancelCalibration]);

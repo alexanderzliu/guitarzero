@@ -4,7 +4,8 @@ A web-based guitar training app that provides real-time feedback as you play alo
 
 ## Features
 
-- **Real-time pitch detection** - YIN algorithm running in an AudioWorklet for low-latency note detection
+- **Fretboard explorer** - Click a fingering to see and hear its notes, intervals and chord names (no guitar needed)
+- **Real-time note detection** - Attack, pitch and chord detection running in an AudioWorklet
 - **Scrolling tab display** - Notes flow right-to-left toward a hit zone on a 6-string highway
 - **Scoring system** - Timing-based scoring with perfect/good/ok/miss grades and streak multipliers
 - **Practice mode** - Loop any section, adjust playback speed (0.25x-1x), configurable look-ahead
@@ -18,7 +19,9 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173, connect your USB audio interface, and import a tab to start playing.
+Open http://localhost:5173, connect your USB audio interface, and import a tab (or use the built-in practice tab) to start playing.
+
+Run the tests with `npm test`.
 
 ## How It Works
 
@@ -61,7 +64,7 @@ Open http://localhost:5173, connect your USB audio interface, and import a tab t
 | Field | Description |
 |-------|-------------|
 | `ppq` | Pulses per quarter note (standard: 480) |
-| `tuning` | 6 MIDI notes for strings 1-6 (high E to low E). Standard: `[64, 59, 55, 50, 45, 40]` |
+| `tuning` | 6 MIDI notes, low string to high (string 6 to string 1). Standard: `[40, 45, 50, 55, 59, 64]` |
 | `tempoMap` | BPM changes over time. First entry must be at tick 0 |
 | `string` | 1 = high E, 6 = low E |
 | `fret` | 0-24 |
@@ -94,6 +97,7 @@ src/
 ├── components/
 │   ├── Calibration/       # Latency calibration wizard
 │   ├── DebugPanel/        # Audio debug display
+│   ├── FretboardExplorer/ # Clickable fretboard with chord names
 │   ├── GameControls/      # Play/pause, speed, loop controls
 │   ├── GameScreen/        # Main gameplay + results overlay
 │   ├── Highway/           # Canvas-based scrolling tab display
@@ -112,6 +116,7 @@ src/
 │   ├── scoring/           # Hit detection, score calculation
 │   ├── session/           # Session types, aggregates, event capture
 │   ├── storage/           # Persistence (localStorage, IndexedDB)
+│   ├── theory/            # Chord naming and chord shapes
 │   └── tabs/              # Tab validation, tempo utilities
 ├── types/
 │   └── index.ts           # TypeScript interfaces

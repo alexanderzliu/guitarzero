@@ -13,7 +13,7 @@ This document explains how the Guitar Hero app works under the hood.
 │  │  Interface   │    │  (YIN Pitch) │    │                      │  │
 │  └──────────────┘    └──────────────┘    │  ┌────────────────┐  │  │
 │                            │              │  │  Game Engine   │  │  │
-│                            │ pitch/onset  │  │  (RAF Loop)    │  │  │
+│                            │ onset/note   │  │  (RAF Loop)    │  │  │
 │                            ▼              │  └───────┬────────┘  │  │
 │                      ┌───────────┐        │          │           │  │
 │                      │ Message   │───────►│  ┌───────▼────────┐  │  │
@@ -54,33 +54,26 @@ Key responsibilities:
 - Worklet loading and message handling
 - Calibration offset management
 
-### 2. AudioWorklet (`worklets/pitch-detector.worklet.ts`)
+### 2. Note detection (`lib/audio/noteDetector.ts`)
 
-Runs in a dedicated audio thread for low-latency processing:
+`NoteDetector` is plain DSP with no Web Audio dependency. The AudioWorklet
+(`worklets/pitch-detector.worklet.ts`) is a thin wrapper that Vite bundles via
+`?worker&url`, so the audio thread and the tests run the same code.
 
-```typescript
-// Processing pipeline (every 128 samples)
-process(inputs) {
-  ringBuffer.push(samples)
+**Onsets** come from *spectral flux*: new energy appearing at any frequency. An
+overall loudness jump is not usable, because a string that is still ringing hides
+the next pluck. Spectra are compressed relative to the recent peak, so input gain
+doesn't matter.
 
-  if (ringBuffer.isFull()) {
-    // YIN pitch detection
-    const pitch = yinDetector.detect(ringBuffer.getData())
+**Pitch** is measured only on audio recorded after the attack, otherwise the
+previous note is reported. Each attack therefore produces two messages:
 
-    // Onset detection (note attacks)
-    const onset = onsetDetector.detect(samples)
+| Message | When | Contents |
+|---------|------|----------|
+| `onset` | immediately | time, level (hit-zone flash, calibration) |
+| `note` | up to `MAX_ANALYSIS_DELAY_SEC` later | attack time, YIN pitch, chroma, strength of each newly started pitch |
 
-    // Send to main thread (~30Hz throttled)
-    port.postMessage({ pitch, onset, level })
-  }
-}
-```
-
-**Ring Buffer**: 2048 samples with 512-sample hop (75% overlap) provides good frequency resolution while maintaining low latency.
-
-**YIN Algorithm**: Monophonic pitch detection based on autocorrelation. Returns frequency in Hz and clarity (0-1 confidence).
-
-**Onset Detection**: Energy-based attack detection with adaptive thresholding. Triggers on note attacks to avoid false positives from sustaining notes.
+`pitch` and `level` messages (~30/sec) only drive the tuner-style displays.
 
 ### 3. Calibration (`hooks/useCalibration.ts`)
 
@@ -156,9 +149,18 @@ audioContext.currentTime ──► playStartTime offset ──► songTime
 
 ### Hit Detection (`lib/scoring/hitDetection.ts`)
 
-A note is considered "hit" when:
-1. An onset event occurs within the timing window
-2. The detected pitch matches the expected MIDI note (±1 semitone tolerance)
+A tab event is "hit" when an attack falls inside its timing window and
+`lib/scoring/noteMatching.ts` agrees that the expected notes were played:
+
+- **Single notes**: the expected pitch is among the strongest that *started* at the
+  attack (so other ringing strings don't matter), or YIN agrees with weaker support.
+  The neighbouring fret is rejected; an octave is sometimes accepted.
+- **Chords**: the strum's pitch classes resemble the expected chord. Close relatives
+  (Em/E, Am/C) are not told apart.
+- **Muted notes**: any attack counts. Bends, slides and the like get a wider tolerance.
+
+One attack hits at most one event. Misses are declared only after
+`getScoringDelaySec`, since a good hit may still be in analysis.
 
 ```typescript
 // Timing windows (applied to calibrated time)
@@ -256,6 +258,13 @@ const x = hitZoneX + (note.timeSec - songTime) * pixelsPerSecond
 - **Missed notes**: Red, faded
 - **Hit animation**: 200ms pulse/scale effect using sine wave interpolation
 
+## Fretboard Explorer
+
+`lib/theory/chords.ts` names a set of notes by trying every sounding note as the root
+against a table of chord qualities, ranked by how common the quality is and whether the
+root is in the bass. `lib/theory/shapes.ts` holds the ready-made shapes, and
+`lib/audio/pluck.ts` synthesises the strings (also used as the test signal).
+
 ## Data Persistence
 
 ### localStorage
@@ -291,6 +300,7 @@ App
 │   ├── GameControls     # Speed, loop, look-ahead
 │   ├── Highway          # Canvas display
 │   └── SessionResults   # Post-game overlay
+├── FretboardExplorer    # Click a fingering, see its notes and chord names
 ├── Calibration          # Latency wizard
 └── DebugPanel           # Audio diagnostics
 ```
@@ -307,9 +317,10 @@ App
 
 ## Performance Considerations
 
-### AudioWorklet Thread Isolation
+### Audio thread budget
 
-The pitch detection worklet cannot import from the main bundle. Implementations of RingBuffer, YIN, and onset detection are duplicated in the worklet file.
+Heavy analysis runs once per attack, not per frame, and YIN runs at half the sample
+rate, to stay well inside the audio callback deadline.
 
 ### Canvas Optimization
 

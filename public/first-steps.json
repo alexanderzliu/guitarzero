@@ -1,0 +1,505 @@
+{
+  "id": "sample-first-steps",
+  "title": "First Steps (Standard Tuning)",
+  "artist": "GuitarZero",
+  "ppq": 480,
+  "timeSignature": [
+    4,
+    4
+  ],
+  "tuning": [
+    40,
+    45,
+    50,
+    55,
+    59,
+    64
+  ],
+  "tempoMap": [
+    {
+      "tick": 0,
+      "bpm": 80
+    }
+  ],
+  "sections": [
+    {
+      "id": "open",
+      "name": "Open Strings",
+      "startTick": 0,
+      "measures": [
+        {
+          "id": "m1",
+          "number": 1,
+          "events": [
+            {
+              "id": "e1",
+              "tick": 0,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 6,
+                  "fret": 0,
+                  "midi": 40
+                }
+              ]
+            },
+            {
+              "id": "e2",
+              "tick": 480,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 5,
+                  "fret": 0,
+                  "midi": 45
+                }
+              ]
+            },
+            {
+              "id": "e3",
+              "tick": 960,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 4,
+                  "fret": 0,
+                  "midi": 50
+                }
+              ]
+            },
+            {
+              "id": "e4",
+              "tick": 1440,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 3,
+                  "fret": 0,
+                  "midi": 55
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "m2",
+          "number": 2,
+          "events": [
+            {
+              "id": "e5",
+              "tick": 1920,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 2,
+                  "fret": 0,
+                  "midi": 59
+                }
+              ]
+            },
+            {
+              "id": "e6",
+              "tick": 2400,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 1,
+                  "fret": 0,
+                  "midi": 64
+                }
+              ]
+            },
+            {
+              "id": "e7",
+              "tick": 2880,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 2,
+                  "fret": 0,
+                  "midi": 59
+                }
+              ]
+            },
+            {
+              "id": "e8",
+              "tick": 3360,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 3,
+                  "fret": 0,
+                  "midi": 55
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "penta",
+      "name": "E Minor Pentatonic",
+      "startTick": 3840,
+      "measures": [
+        {
+          "id": "m3",
+          "number": 3,
+          "events": [
+            {
+              "id": "e9",
+              "tick": 3840,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 6,
+                  "fret": 0,
+                  "midi": 40
+                }
+              ]
+            },
+            {
+              "id": "e10",
+              "tick": 4320,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 6,
+                  "fret": 3,
+                  "midi": 43
+                }
+              ]
+            },
+            {
+              "id": "e11",
+              "tick": 4800,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 5,
+                  "fret": 0,
+                  "midi": 45
+                }
+              ]
+            },
+            {
+              "id": "e12",
+              "tick": 5280,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 5,
+                  "fret": 2,
+                  "midi": 47
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "m4",
+          "number": 4,
+          "events": [
+            {
+              "id": "e13",
+              "tick": 5760,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 4,
+                  "fret": 0,
+                  "midi": 50
+                }
+              ]
+            },
+            {
+              "id": "e14",
+              "tick": 6240,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 4,
+                  "fret": 2,
+                  "midi": 52
+                }
+              ]
+            },
+            {
+              "id": "e15",
+              "tick": 6720,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 3,
+                  "fret": 0,
+                  "midi": 55
+                }
+              ]
+            },
+            {
+              "id": "e16",
+              "tick": 7200,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 3,
+                  "fret": 2,
+                  "midi": 57
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "m5",
+          "number": 5,
+          "events": [
+            {
+              "id": "e17",
+              "tick": 7680,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 2,
+                  "fret": 0,
+                  "midi": 59
+                }
+              ]
+            },
+            {
+              "id": "e18",
+              "tick": 8160,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 2,
+                  "fret": 3,
+                  "midi": 62
+                }
+              ]
+            },
+            {
+              "id": "e19",
+              "tick": 8640,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 1,
+                  "fret": 0,
+                  "midi": 64
+                }
+              ]
+            },
+            {
+              "id": "e20",
+              "tick": 9120,
+              "durationTicks": 480,
+              "notes": [
+                {
+                  "string": 1,
+                  "fret": 3,
+                  "midi": 67
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chords",
+      "name": "Em G D C",
+      "startTick": 9600,
+      "measures": [
+        {
+          "id": "m6",
+          "number": 6,
+          "events": [
+            {
+              "id": "e21",
+              "tick": 9600,
+              "durationTicks": 960,
+              "notes": [
+                {
+                  "string": 6,
+                  "fret": 0,
+                  "midi": 40
+                },
+                {
+                  "string": 5,
+                  "fret": 2,
+                  "midi": 47
+                },
+                {
+                  "string": 4,
+                  "fret": 2,
+                  "midi": 52
+                },
+                {
+                  "string": 3,
+                  "fret": 0,
+                  "midi": 55
+                },
+                {
+                  "string": 2,
+                  "fret": 0,
+                  "midi": 59
+                },
+                {
+                  "string": 1,
+                  "fret": 0,
+                  "midi": 64
+                }
+              ]
+            },
+            {
+              "id": "e22",
+              "tick": 10560,
+              "durationTicks": 960,
+              "notes": [
+                {
+                  "string": 6,
+                  "fret": 3,
+                  "midi": 43
+                },
+                {
+                  "string": 5,
+                  "fret": 2,
+                  "midi": 47
+                },
+                {
+                  "string": 4,
+                  "fret": 0,
+                  "midi": 50
+                },
+                {
+                  "string": 3,
+                  "fret": 0,
+                  "midi": 55
+                },
+                {
+                  "string": 2,
+                  "fret": 0,
+                  "midi": 59
+                },
+                {
+                  "string": 1,
+                  "fret": 3,
+                  "midi": 67
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "m7",
+          "number": 7,
+          "events": [
+            {
+              "id": "e23",
+              "tick": 11520,
+              "durationTicks": 960,
+              "notes": [
+                {
+                  "string": 4,
+                  "fret": 0,
+                  "midi": 50
+                },
+                {
+                  "string": 3,
+                  "fret": 2,
+                  "midi": 57
+                },
+                {
+                  "string": 2,
+                  "fret": 3,
+                  "midi": 62
+                },
+                {
+                  "string": 1,
+                  "fret": 2,
+                  "midi": 66
+                }
+              ]
+            },
+            {
+              "id": "e24",
+              "tick": 12480,
+              "durationTicks": 960,
+              "notes": [
+                {
+                  "string": 5,
+                  "fret": 3,
+                  "midi": 48
+                },
+                {
+                  "string": 4,
+                  "fret": 2,
+                  "midi": 52
+                },
+                {
+                  "string": 3,
+                  "fret": 0,
+                  "midi": 55
+                },
+                {
+                  "string": 2,
+                  "fret": 1,
+                  "midi": 60
+                },
+                {
+                  "string": 1,
+                  "fret": 0,
+                  "midi": 64
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "m8",
+          "number": 8,
+          "events": [
+            {
+              "id": "e25",
+              "tick": 13440,
+              "durationTicks": 1920,
+              "notes": [
+                {
+                  "string": 6,
+                  "fret": 0,
+                  "midi": 40
+                },
+                {
+                  "string": 5,
+                  "fret": 2,
+                  "midi": 47
+                },
+                {
+                  "string": 4,
+                  "fret": 2,
+                  "midi": 52
+                },
+                {
+                  "string": 3,
+                  "fret": 0,
+                  "midi": 55
+                },
+                {
+                  "string": 2,
+                  "fret": 0,
+                  "midi": 59
+                },
+                {
+                  "string": 1,
+                  "fret": 0,
+                  "midi": 64
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

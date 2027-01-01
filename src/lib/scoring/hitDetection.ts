@@ -1,5 +1,6 @@
-import type { ScoreResult, MidiNote } from '../../types';
+import type { NoteAttack, ScoreResult } from '../../types';
 import type { RenderNote } from '../tabs/tempoUtils';
+import { attackMatches } from './noteMatching';
 
 // ============================================================================
 // Hit Detection - Pure Functions for Scoring Logic
@@ -20,32 +21,6 @@ export const DEFAULT_TIMING_TOLERANCES: TimingTolerances = {
   goodMs: 100, // ±100ms
   okMs: 200, // ±200ms (also used as miss threshold)
 };
-
-/**
- * Pitch tolerance in semitones.
- * Allows for tuning differences and pitch detection variance during attack transients.
- */
-export const PITCH_TOLERANCE_SEMITONES = 2;
-
-/**
- * Check if a detected MIDI pitch matches an expected note within tolerance.
- */
-export function pitchMatches(
-  detectedMidi: MidiNote | null,
-  expectedMidi: MidiNote,
-  toleranceSemitones: number = PITCH_TOLERANCE_SEMITONES
-): boolean {
-  if (detectedMidi === null) return false;
-  const delta = Math.abs(detectedMidi - expectedMidi);
-  if (delta <= toleranceSemitones) return true;
-
-  // Common pitch detector failure mode on guitar is octave errors due to strong harmonics.
-  const OCTAVE = 12;
-  return (
-    Math.abs(detectedMidi - (expectedMidi + OCTAVE)) <= toleranceSemitones ||
-    Math.abs(detectedMidi - (expectedMidi - OCTAVE)) <= toleranceSemitones
-  );
-}
 
 /**
  * Classify timing accuracy based on offset from expected time.
@@ -74,77 +49,49 @@ export interface NoteMatchResult {
 }
 
 /**
- * Find notes that match a detected pitch within the timing window.
- * Returns all matching notes (for chords, multiple notes may match).
+ * Find the tab event (single note or chord) that an attack plays, if any.
+ * One attack satisfies at most one event: the matching one closest in time.
+ * Returns an entry for every note of that event.
  */
 export function findMatchingNotes(
-  detectedMidi: MidiNote | null,
+  attack: NoteAttack,
   detectedTimeSec: number,
   pendingNotes: RenderNote[],
   tolerances: TimingTolerances = DEFAULT_TIMING_TOLERANCES
 ): NoteMatchResult[] {
-  const matches: NoteMatchResult[] = [];
-
-  // Chords: treat a detected onset within the timing window as a chord "strum".
-  // Pitch detection is unreliable for chords; we score the whole chord by timing.
-  const chordGroups = new Map<string, RenderNote[]>();
+  const events = new Map<string, RenderNote[]>();
   for (const note of pendingNotes) {
-    if (!note.isChord) continue;
-    const group = chordGroups.get(note.eventId);
+    if (Math.abs(detectedTimeSec - note.timeSec) * 1000 > tolerances.okMs) continue;
+    const group = events.get(note.eventId);
     if (group) group.push(note);
-    else chordGroups.set(note.eventId, [note]);
+    else events.set(note.eventId, [note]);
   }
 
-  for (const chordNotes of chordGroups.values()) {
-    if (chordNotes.length === 0) continue;
+  const nearestFirst = [...events.values()].sort(
+    (a, b) => Math.abs(detectedTimeSec - a[0].timeSec) - Math.abs(detectedTimeSec - b[0].timeSec)
+  );
+  const played = nearestFirst.find((notes) =>
+    attackMatches(attack, notes.map((n) => n.midi), notes[0].technique)
+  );
+  if (!played) return [];
 
-    const offsetSec = detectedTimeSec - chordNotes[0].timeSec;
-    const offsetMs = offsetSec * 1000;
-    if (Math.abs(offsetMs) > tolerances.okMs) continue;
-
-    const result = classifyTiming(offsetMs, tolerances);
-    if (!result) continue;
-
-    for (const chordNote of chordNotes) {
-      matches.push({ note: chordNote, offsetMs, result });
-    }
-  }
-
-  // Single notes: require a pitch match.
-  if (detectedMidi !== null) {
-    for (const note of pendingNotes) {
-      if (note.isChord) continue;
-
-      // Check timing window first (cheaper)
-      const offsetSec = detectedTimeSec - note.timeSec;
-      const offsetMs = offsetSec * 1000;
-
-      if (Math.abs(offsetMs) > tolerances.okMs) continue;
-
-      // Check pitch match
-      if (!pitchMatches(detectedMidi, note.midi)) continue;
-
-      // Classify timing
-      const result = classifyTiming(offsetMs, tolerances);
-      if (result) {
-        matches.push({ note, offsetMs, result });
-      }
-    }
-  }
-
-  return matches;
+  const offsetMs = (detectedTimeSec - played[0].timeSec) * 1000;
+  const result = classifyTiming(offsetMs, tolerances);
+  return result ? played.map((note) => ({ note, offsetMs, result })) : [];
 }
 
 /**
  * Check which notes should be marked as missed.
- * A note is missed when current time exceeds its time + ok tolerance.
+ * A note is missed when current time exceeds its time + ok tolerance, plus
+ * `graceSec` for hits that were played in time but are still being analysed.
  */
 export function findMissedNotes(
   currentTimeSec: number,
   pendingNotes: RenderNote[],
+  graceSec: number = 0,
   tolerances: TimingTolerances = DEFAULT_TIMING_TOLERANCES
 ): RenderNote[] {
-  const missThresholdSec = tolerances.okMs / 1000;
+  const missThresholdSec = tolerances.okMs / 1000 + graceSec;
 
   return pendingNotes.filter((note) => {
     const timeSinceNote = currentTimeSec - note.timeSec;
@@ -157,23 +104,4 @@ export function findMissedNotes(
  */
 export function getNoteKey(note: RenderNote): string {
   return `${note.eventId}-${note.noteIndex}`;
-}
-
-/**
- * Get notes within the active scoring window (not yet passed miss threshold).
- */
-export function getActiveNotes(
-  currentTimeSec: number,
-  allNotes: RenderNote[],
-  hitNotes: Set<string>,
-  tolerances: TimingTolerances = DEFAULT_TIMING_TOLERANCES
-): RenderNote[] {
-  const windowSec = tolerances.okMs / 1000;
-
-  return allNotes.filter((note) => {
-    if (hitNotes.has(getNoteKey(note))) return false;
-
-    const timeDiff = note.timeSec - currentTimeSec;
-    return Math.abs(timeDiff) <= windowSec;
-  });
 }

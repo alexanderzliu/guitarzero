@@ -53,7 +53,7 @@ export interface NoteEvent {
 }
 
 export interface Note {
-  string: number; // 6=low E, 5=A, 4=D, 3=G, 2=B, 1=high E
+  string: number; // 6=low E ... 1=high E
   fret: number; // 0-24
   midi: MidiNote;
 }
@@ -65,21 +65,6 @@ export interface Note {
 export interface AudioConfig {
   inputOffsetSec: number;
   sampleRate: number;
-  analysisWindowSamples: number; // 2048 default, 4096 for low tunings
-  hopSamples: number;
-}
-
-export interface DetectionConfig {
-  // YIN (single notes)
-  yinThreshold: number; // 0.1-0.2 typical
-
-  // Chroma (chords)
-  chromaSimilarityThreshold: number;
-
-  // Gating
-  onsetThresholdDb: number; // -40 dB typical
-  strumWindowMs: number;
-  debounceMs: number;
 }
 
 // ============================================================================
@@ -94,22 +79,24 @@ export interface PitchDetectionResult {
   rmsDb: number; // signal level in dB
 }
 
+/** An attack, reported immediately; its pitch follows in a NoteAttack. */
 export interface OnsetEvent {
   timestampSec: number;
   rmsDb: number;
-  midi: MidiNote | null; // Pitch detected at onset time
-  clarity: number; // Pitch detection confidence
 }
 
-export interface ChromaVector {
-  timestampSec: number;
-  bins: Float32Array; // 12 bins, one per pitch class
+/** An attack whose pitch content has been analysed (from audio after the attack). */
+export interface NoteAttack extends PitchDetectionResult {
+  /** Energy per pitch class (C=0), unit length. Used to recognise chords. */
+  chroma: number[];
+  /** 0-1 strength of each pitch that started here, from MIN_MIDI to MAX_MIDI. */
+  newPitches: number[];
 }
 
 export type WorkletMessage =
   | { type: 'pitch'; data: PitchDetectionResult }
   | { type: 'onset'; data: OnsetEvent }
-  | { type: 'chroma'; data: ChromaVector }
+  | { type: 'note'; data: NoteAttack }
   | { type: 'level'; data: { rmsDb: number; peakDb: number } };
 
 // ============================================================================

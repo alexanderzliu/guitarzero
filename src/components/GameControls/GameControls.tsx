@@ -120,7 +120,7 @@ export function GameControls({
         {/* Progress Display */}
         <div className="flex-1 text-center">
           <span className="font-mono text-lg text-[#f5f0e6] tabular-nums">
-            {formatTime(currentTimeSec)}
+            {formatTime(Math.max(0, currentTimeSec))}
           </span>
           <span className="text-[#57534e] mx-2">/</span>
           <span className="font-mono text-lg text-[#78716c] tabular-nums">

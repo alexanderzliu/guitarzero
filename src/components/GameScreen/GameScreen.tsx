@@ -90,6 +90,13 @@ export function GameScreen({ tab, onExit }: GameScreenProps) {
     }
   }, [engine.gameState, engine.countdownValue, engine.beatActive]);
 
+  // Every run starts with a clean recording, including after a stop part-way through
+  const handleStart = useCallback(() => {
+    setCompletedSession(null);
+    recorder.discardSession();
+    engine.start();
+  }, [recorder, engine]);
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
@@ -100,7 +107,7 @@ export function GameScreen({ tab, onExit }: GameScreenProps) {
         case 'Space':
           e.preventDefault();
           if (engine.gameState === 'idle' || engine.gameState === 'finished') {
-            engine.start();
+            handleStart();
           } else if (engine.gameState === 'playing' || engine.gameState === 'countdown') {
             engine.pause();
           } else if (engine.gameState === 'paused') {
@@ -118,26 +125,18 @@ export function GameScreen({ tab, onExit }: GameScreenProps) {
         case 'KeyR':
           if (e.ctrlKey || e.metaKey) {
             e.preventDefault();
-            engine.stop();
-            engine.start();
+            handleStart();
           }
           break;
       }
     },
-    [engine, recorder, onExit]
+    [engine, recorder, onExit, handleStart]
   );
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleKeyDown]);
-
-  const handlePlayAgain = useCallback(() => {
-    setCompletedSession(null);
-    recorder.discardSession();
-    engine.stop();
-    engine.start();
-  }, [recorder, engine]);
 
   const handleResultsExit = useCallback(() => {
     setCompletedSession(null);
@@ -146,7 +145,7 @@ export function GameScreen({ tab, onExit }: GameScreenProps) {
   }, [engine, onExit]);
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] flex flex-col">
+    <div className="h-screen bg-[#0a0a0a] flex flex-col">
       {/* Header - minimal, stays out of the way */}
       <header className="px-6 py-3 border-b border-[#1a1614]">
         <div className="flex items-center justify-between">
@@ -155,7 +154,9 @@ export function GameScreen({ tab, onExit }: GameScreenProps) {
             <h1 className="font-display text-2xl text-[#f5f0e6] tracking-wide">
               {tab.title}
             </h1>
-            <p className="text-[#78716c] text-sm">{tab.artist || 'Unknown Artist'}</p>
+            <p className="text-[#78716c] text-sm">
+              {tab.artist || 'Unknown Artist'} · Tuning {tab.tuning.map(midiToNoteName).join(' ')}
+            </p>
           </div>
 
           {/* Score Display - the heart of the HUD */}
@@ -214,7 +215,7 @@ export function GameScreen({ tab, onExit }: GameScreenProps) {
       </header>
 
       {/* Highway - the stage */}
-      <div className="flex-1 p-3">
+      <div className="flex-1 min-h-0 p-3">
         <div className="h-full rounded overflow-hidden border border-[#1a1614]">
           <Highway
             notes={engine.visibleNotes}
@@ -225,7 +226,6 @@ export function GameScreen({ tab, onExit }: GameScreenProps) {
             countdownValue={engine.countdownValue}
             beatActive={engine.beatActive}
             timeSinceLastOnsetSec={engine.timeSinceLastOnsetSec}
-            lastOnsetMidi={engine.lastOnsetMidi}
             className="w-full h-full"
           />
         </div>
@@ -240,7 +240,7 @@ export function GameScreen({ tab, onExit }: GameScreenProps) {
           speed={engine.speed}
           lookAheadSec={engine.lookAheadSec}
           isAudioRunning={engine.isAudioRunning}
-          onStart={engine.start}
+          onStart={handleStart}
           onPause={engine.pause}
           onResume={engine.resume}
           onStop={engine.stop}
@@ -259,7 +259,7 @@ export function GameScreen({ tab, onExit }: GameScreenProps) {
       {completedSession && (
         <SessionResults
           session={completedSession}
-          onPlayAgain={handlePlayAgain}
+          onPlayAgain={handleStart}
           onExit={handleResultsExit}
         />
       )}

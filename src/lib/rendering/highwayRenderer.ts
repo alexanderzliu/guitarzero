@@ -103,7 +103,6 @@ export interface RenderFrameState {
   countdownValue: number;
   beatActive: boolean;
   timeSinceLastOnsetSec?: number;
-  lastOnsetMidi?: number | null;
 }
 
 /**
@@ -470,8 +469,8 @@ function drawNotes(rc: RenderContext, state: RenderFrameState): void {
 function drawCountdown(rc: RenderContext, value: number, beatActive: boolean): void {
   const { ctx, width, height } = rc;
 
-  // Dark backdrop
-  ctx.fillStyle = 'rgba(10, 10, 10, 0.85)';
+  // Dark backdrop, light enough to see the first notes coming
+  ctx.fillStyle = 'rgba(10, 10, 10, 0.45)';
   ctx.fillRect(0, 0, width, height);
 
   // Red spotlight effect when beat active

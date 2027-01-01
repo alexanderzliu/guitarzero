@@ -44,8 +44,14 @@ export function useSessionRecorder(
         return null;
       }
 
+      // Claim the recording before the async save so a second call can't save it twice.
+      const events = eventsRef.current;
       const finishedAt = new Date();
       const startedAt = startTimeRef.current || finishedAt;
+      eventsRef.current = [];
+      isRecordingRef.current = false;
+      startTimeRef.current = null;
+
       const durationSec = (finishedAt.getTime() - startedAt.getTime()) / 1000;
 
       const session: SessionRecord = {
@@ -58,19 +64,14 @@ export function useSessionRecorder(
         finishedAt,
         durationSec,
         aggregate: calculateAggregates(
-          eventsRef.current,
+          events,
           scoreState.score,
           scoreState.maxStreak
         ),
-        events: [...eventsRef.current], // Copy to avoid mutation
+        events,
       };
 
       const saved = await saveSession(session);
-
-      // Reset for potential replay
-      eventsRef.current = [];
-      isRecordingRef.current = false;
-      startTimeRef.current = null;
 
       return saved ? session : null;
     },

@@ -10,19 +10,19 @@ import {
 } from '../../lib/scoring';
 import { createHitEvent, createMissEvent, type PlayEventRecord } from '../../lib/session';
 import type { RenderNote } from '../../lib/tabs/tempoUtils';
-import type { DetectedOnset } from './onsetIntake';
+import type { TimedAttack } from './noteIntake';
 
 export interface ScoringEngine {
   reset: () => void;
   getScoreState: () => ScoreState;
-  getLastHitResult: () => ScoreResult | null;
-  processDetectedOnsets: (params: {
-    detectedOnsets: DetectedOnset[];
+  processAttacks: (params: {
+    attacks: TimedAttack[];
     allNotes: RenderNote[];
     onPlayEvent?: (event: PlayEventRecord) => void;
   }) => ScoreResult | null;
   processMisses: (params: {
     songTimeSec: number;
+    graceSec: number;
     allNotes: RenderNote[];
     onPlayEvent?: (event: PlayEventRecord) => void;
   }) => ScoreResult | null;
@@ -31,29 +31,27 @@ export interface ScoringEngine {
 
 export function createScoringEngine(): ScoringEngine {
   let scoreState: ScoreState = INITIAL_SCORE_STATE;
-  let lastHitResult: ScoreResult | null = null;
   let hitNotes: Set<string> = new Set();
   const noteResults: Map<string, ScoreResult> = new Map();
   const hitTimestamps: Map<string, number> = new Map();
 
   const reset = () => {
     scoreState = INITIAL_SCORE_STATE;
-    lastHitResult = null;
     hitNotes = new Set();
     noteResults.clear();
     hitTimestamps.clear();
   };
 
-  const processDetectedOnsets: ScoringEngine['processDetectedOnsets'] = (params) => {
-    if (params.detectedOnsets.length === 0) return null;
+  const processAttacks: ScoringEngine['processAttacks'] = (params) => {
+    if (params.attacks.length === 0) return null;
 
     let frameLastHit: ScoreResult | null = null;
 
-    for (const detected of params.detectedOnsets) {
+    for (const { attack, songTimeSec } of params.attacks) {
       const pendingNotes = params.allNotes.filter((n) => !hitNotes.has(getNoteKey(n)));
       const matches = findMatchingNotes(
-        detected.detectedMidi,
-        detected.onsetSongTimeSec,
+        attack,
+        songTimeSec,
         pendingNotes,
         DEFAULT_TIMING_TOLERANCES
       );
@@ -64,14 +62,13 @@ export function createScoringEngine(): ScoringEngine {
 
         hitNotes.add(noteKey);
         noteResults.set(noteKey, match.result);
-        hitTimestamps.set(noteKey, detected.onsetSongTimeSec);
+        hitTimestamps.set(noteKey, songTimeSec);
         scoreState = applyHitResult(scoreState, match.result);
-        lastHitResult = match.result;
         frameLastHit = match.result;
 
         if (params.onPlayEvent) {
           params.onPlayEvent(
-            createHitEvent(match.note, match.result, match.offsetMs, detected.detectedMidi, detected.onsetSongTimeSec)
+            createHitEvent(match.note, match.result, match.offsetMs, attack.midi, songTimeSec)
           );
         }
       }
@@ -82,7 +79,7 @@ export function createScoringEngine(): ScoringEngine {
 
   const processMisses: ScoringEngine['processMisses'] = (params) => {
     const pendingNotes = params.allNotes.filter((n) => !hitNotes.has(getNoteKey(n)));
-    const missedNotes = findMissedNotes(params.songTimeSec, pendingNotes, DEFAULT_TIMING_TOLERANCES);
+    const missedNotes = findMissedNotes(params.songTimeSec, pendingNotes, params.graceSec);
     if (missedNotes.length === 0) return null;
 
     let frameLastHit: ScoreResult | null = null;
@@ -92,7 +89,6 @@ export function createScoringEngine(): ScoringEngine {
       hitNotes.add(noteKey);
       noteResults.set(noteKey, 'miss');
       scoreState = applyHitResult(scoreState, 'miss');
-      lastHitResult = 'miss';
       frameLastHit = 'miss';
 
       if (params.onPlayEvent) {
@@ -118,8 +114,7 @@ export function createScoringEngine(): ScoringEngine {
   return {
     reset,
     getScoreState: () => scoreState,
-    getLastHitResult: () => lastHitResult,
-    processDetectedOnsets,
+    processAttacks,
     processMisses,
     annotateVisibleNotes,
   };

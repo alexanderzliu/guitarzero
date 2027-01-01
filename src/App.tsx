@@ -5,15 +5,17 @@ import { TabImportWizard } from './components/TabImport';
 import { TabPreview } from './components/TabPreview';
 import { TabList } from './components/TabList';
 import { GameScreen } from './components/GameScreen';
+import { getAudioCapture } from './lib/audio/audioCapture';
+import { FretboardExplorer } from './components/FretboardExplorer';
 import { loadCalibration } from './lib/storage/calibrationStorage';
-import { listTabs, loadTab, deleteTab, type TabMetadata } from './lib/storage/tabStorage';
+import { listTabs, loadTab, saveTab, deleteTab, type TabMetadata } from './lib/storage/tabStorage';
 import type { Tab } from './types';
 
 // ============================================================================
 // GuitarZero - "Garage Film" Aesthetic
 // ============================================================================
 
-type AppView = 'main' | 'calibration' | 'tab-import' | 'tab-preview' | 'game';
+type AppView = 'main' | 'calibration' | 'tab-import' | 'tab-preview' | 'game' | 'explorer';
 
 function App() {
   const [view, setView] = useState<AppView>('main');
@@ -32,6 +34,13 @@ function App() {
       setSelectedTab(tab);
       setView('tab-preview');
     }
+  };
+
+  const handleAddSample = async () => {
+    const response = await fetch(`${import.meta.env.BASE_URL}first-steps.json`);
+    const tab = (await response.json()) as Tab;
+    saveTab(tab);
+    handleTabImported(tab);
   };
 
   const handleDeleteTab = () => {
@@ -85,6 +94,10 @@ function App() {
     );
   }
 
+  if (view === 'explorer') {
+    return <FretboardExplorer onExit={() => setView('main')} />;
+  }
+
   // Main view
   return (
     <div className="min-h-screen bg-[#0a0a0a] p-8">
@@ -101,6 +114,16 @@ function App() {
           <div className="mt-6 mx-auto w-24 h-1 bg-[#dc2626] rounded shadow-[0_0_20px_rgba(220,38,38,0.5)]" />
         </header>
 
+        <button
+          onClick={() => setView('explorer')}
+          className="w-full bg-[#1a1614] border border-[#292524] hover:border-[#dc2626] rounded p-5 text-left transition-colors"
+        >
+          <span className="block font-display text-xl text-[#f5f0e6] tracking-wide">FRETBOARD EXPLORER</span>
+          <span className="text-[#a8a29e] text-sm">
+            Click where your fingers go and see which notes and chords you're playing. No guitar needed.
+          </span>
+        </button>
+
         {/* Main Content Grid - 2x2 layout for aligned cards */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <DebugPanel />
@@ -109,6 +132,7 @@ function App() {
             tabs={tabs}
             onSelectTab={handleSelectTab}
             onImportTab={() => setView('tab-import')}
+            onAddSample={() => void handleAddSample()}
           />
           <InstructionsCard />
         </div>
@@ -131,7 +155,7 @@ interface CalibrationCardProps {
 }
 
 function CalibrationCard({ onStartCalibration }: CalibrationCardProps) {
-  const calibration = loadCalibration(null);
+  const calibration = loadCalibration(getAudioCapture().getDeviceId());
 
   return (
     <div className="bg-[#1a1614] border border-[#292524] rounded p-5">

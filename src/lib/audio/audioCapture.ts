@@ -1,9 +1,13 @@
-import type { WorkletMessage, AudioConfig, PitchDetectionResult, OnsetEvent } from '../../types';
+import type { WorkletMessage, AudioConfig, NoteAttack, PitchDetectionResult, OnsetEvent } from '../../types';
+import workletUrl from '../../worklets/pitch-detector.worklet.ts?worker&url';
 import { getCalibrationOffset } from '../storage/calibrationStorage';
 
 export interface AudioCaptureCallbacks {
   onPitch?: (result: PitchDetectionResult) => void;
+  /** An attack was heard; its pitch is still being analysed. */
   onOnset?: (data: OnsetEvent) => void;
+  /** The attack has been analysed (up to MAX_ANALYSIS_DELAY_SEC later). */
+  onNote?: (data: NoteAttack) => void;
   onLevel?: (data: { rmsDb: number; peakDb: number }) => void;
   onError?: (error: Error) => void;
   onStateChange?: (state: 'starting' | 'running' | 'stopped' | 'error') => void;
@@ -22,8 +26,6 @@ export class AudioCapture {
     this.config = {
       inputOffsetSec: 0,
       sampleRate: 48000, // Will be updated from actual context
-      analysisWindowSamples: 2048,
-      hopSamples: 512,
       ...config,
     };
   }
@@ -62,6 +64,7 @@ export class AudioCapture {
    * Start audio capture
    */
   async start(callbacks: AudioCaptureCallbacks): Promise<void> {
+    if (this.audioContext) this.stop();
     this.callbacks = callbacks;
     this.callbacks.onStateChange?.('starting');
 
@@ -69,11 +72,8 @@ export class AudioCapture {
       // Load calibration offset for this device
       this.loadCalibrationFromStorage();
 
-      // Create audio context
-      this.audioContext = new AudioContext({
-        sampleRate: this.config.sampleRate,
-        latencyHint: 'interactive',
-      });
+      // Use the device's own sample rate: forcing one makes Firefox reject the input.
+      this.audioContext = new AudioContext({ latencyHint: 'interactive' });
 
       // Update config with actual sample rate
       this.config.sampleRate = this.audioContext.sampleRate;
@@ -93,28 +93,28 @@ export class AudioCapture {
       // Create source node
       this.sourceNode = this.audioContext.createMediaStreamSource(this.mediaStream);
 
-      // Load and create worklet from public folder
-      await this.audioContext.audioWorklet.addModule('/pitch-detector.worklet.js');
+      await this.audioContext.audioWorklet.addModule(workletUrl);
 
-      this.workletNode = new AudioWorkletNode(this.audioContext, 'pitch-detector', {
-        processorOptions: {
-          windowSize: this.config.analysisWindowSamples,
-          hopSize: this.config.hopSamples,
-        },
-      });
+      this.workletNode = new AudioWorkletNode(this.audioContext, 'pitch-detector');
+      this.workletNode.onprocessorerror = () => {
+        this.callbacks.onError?.(new Error('Audio processing stopped unexpectedly. Restart audio to continue.'));
+      };
 
       // Handle messages from worklet
       this.workletNode.port.onmessage = (event: MessageEvent<WorkletMessage>) => {
-        const { type, data } = event.data;
-        switch (type) {
+        const message = event.data;
+        switch (message.type) {
           case 'pitch':
-            this.callbacks.onPitch?.(data as PitchDetectionResult);
+            this.callbacks.onPitch?.(message.data);
             break;
           case 'onset':
-            this.callbacks.onOnset?.(data as OnsetEvent);
+            this.callbacks.onOnset?.(message.data);
+            break;
+          case 'note':
+            this.callbacks.onNote?.(message.data);
             break;
           case 'level':
-            this.callbacks.onLevel?.(data as { rmsDb: number; peakDb: number });
+            this.callbacks.onLevel?.(message.data);
             break;
         }
       };
@@ -125,6 +125,7 @@ export class AudioCapture {
 
       this.callbacks.onStateChange?.('running');
     } catch (error) {
+      this.stop();
       this.callbacks.onStateChange?.('error');
       this.callbacks.onError?.(error instanceof Error ? error : new Error(String(error)));
       throw error;

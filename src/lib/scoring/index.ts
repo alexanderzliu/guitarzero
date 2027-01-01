@@ -1,16 +1,15 @@
 // Barrel export for scoring module
 export {
-  pitchMatches,
   classifyTiming,
   findMatchingNotes,
   findMissedNotes,
   getNoteKey,
-  getActiveNotes,
   DEFAULT_TIMING_TOLERANCES,
-  PITCH_TOLERANCE_SEMITONES,
   type TimingTolerances,
   type NoteMatchResult,
 } from './hitDetection.js';
+
+export { attackMatches, chordSimilarity } from './noteMatching.js';
 
 export {
   getBasePoints,

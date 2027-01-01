@@ -165,10 +165,6 @@ export function DebugPanel() {
               {lastOnset ? `${lastOnset.timestampSec.toFixed(2)}s` : '—'}
             </span>
           </div>
-          <div className="flex justify-between">
-            <span className="text-[#57534e]">Onset MIDI</span>
-            <span className="text-[#78716c] font-mono">{lastOnset?.midi ?? '—'}</span>
-          </div>
         </div>
       )}
     </div>

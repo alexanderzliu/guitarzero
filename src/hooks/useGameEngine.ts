@@ -1,18 +1,19 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import type { Tab, GameState, ScoreResult, MidiNote, LoopConfig, OnsetEvent, PitchDetectionResult } from '../types';
+import type { Tab, GameState, MidiNote, LoopConfig } from '../types';
 import { useAudioInput } from './useAudioInput';
 import {
   prepareRenderNotes,
   getVisibleNotes,
   getTabDuration,
   getBpmAtTick,
+  secToTick,
   type RenderNote,
 } from '../lib/tabs/tempoUtils';
-import type { ScoreState } from '../lib/scoring';
+import { DEFAULT_TIMING_TOLERANCES, INITIAL_SCORE_STATE, type ScoreState } from '../lib/scoring';
 import type { PlayEventRecord } from '../lib/session';
-import { createCountdownClock, getSongTimeSec, getPlayStartTimeForSongTime, applyPauseToPlayStart, isActiveGameplayState } from './gameEngine/clock';
-import { buildLoopConfig, computeLoopRestart, getLoopStartSec, shouldRestartLoop } from './gameEngine/looping';
-import { drainDetectedOnsets, getOnsetFeedback } from './gameEngine/onsetIntake';
+import { createCountdownClock, getSongTimeSec, getPlayStartTimeForSongTime, applyPauseToPlayStart, rebaseForSpeed, isActiveGameplayState } from './gameEngine/clock';
+import { buildLoopConfig, getLoopStartSec, getNotesToScore, shouldRestartLoop } from './gameEngine/looping';
+import { getScoringDelaySec, toSongTime } from './gameEngine/noteIntake';
 import { createScoringEngine } from './gameEngine/scoringEngine';
 
 // ============================================================================
@@ -46,14 +47,11 @@ export interface GameEngineState {
   visibleNotes: RenderNote[];
   // Scoring state
   scoreState: ScoreState;
-  lastHitResult: ScoreResult | null; // For UI feedback
-  lastScoringMidi: MidiNote | null; // Pitch actually used for the last onset scoring attempt
   // Practice mode looping
   loopConfig: LoopConfig | null;
   loopCount: number; // How many times we've looped
   // Onset detection feedback
   timeSinceLastOnsetSec: number | null; // Time since last detected onset
-  lastOnsetMidi: number | null; // MIDI note of last onset
 }
 
 export interface UseGameEngineReturn extends GameEngineState {
@@ -91,9 +89,9 @@ interface GameEngineUiState {
   lookAheadSec: number;
   visibleNotes: RenderNote[];
   loopConfig: LoopConfig | null;
+  loopCount: number;
+  scoreState: ScoreState;
   timeSinceLastOnsetSec: number | null;
-  lastOnsetMidi: number | null;
-  lastScoringMidi: MidiNote | null;
 }
 
 export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
@@ -116,9 +114,9 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
     lookAheadSec: initialLookAhead,
     visibleNotes: [],
     loopConfig: null,
+    loopCount: 0,
+    scoreState: INITIAL_SCORE_STATE,
     timeSinceLastOnsetSec: null,
-    lastOnsetMidi: null,
-    lastScoringMidi: null,
   }));
 
   // Refs for RAF loop (avoid stale closures)
@@ -131,7 +129,6 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
   const rafIdRef = useRef<number>(0);
   const gameLoopRef = useRef<() => void>(() => {});
   const loopConfigRef = useRef<LoopConfig | null>(null);
-  const loopCountRef = useRef<number>(0);
 
   const scheduleNextFrame = useCallback(() => {
     rafIdRef.current = requestAnimationFrame(() => gameLoopRef.current());
@@ -140,26 +137,22 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
   // Scoring engine (kept in a ref so it stays mutable and stable)
   const scoringEngineRef = useRef(createScoringEngine());
 
-  // Onset intake refs
-  const lastOnsetRef = useRef<OnsetEvent | null>(null);
-  const pendingOnsetsRef = useRef<OnsetEvent[]>([]);
-  const pitchHistoryRef = useRef<PitchDetectionResult[]>([]);
-  const lastPitchTimestampRef = useRef<number>(-Infinity);
-
   // Refs for memoized values (to use in RAF loop)
   const allNotesRef = useRef(allNotes);
   const tabDurationRef = useRef(tabDuration);
+  const notesToScoreRef = useRef(allNotes);
   useEffect(() => {
     allNotesRef.current = allNotes;
+    notesToScoreRef.current = getNotesToScore(allNotes, loopConfigRef.current);
     tabDurationRef.current = tabDuration;
   }, [allNotes, tabDuration]);
 
-  // BPM for countdown timing
-  const countdownBpm = getBpmAtTick(0, tab.tempoMap);
-  const countdownClock = useMemo(
-    () => createCountdownClock(countdownBpm, COUNTDOWN_BEATS),
-    [countdownBpm]
-  );
+  // Count-in runs at the tempo of the place we start from, at the chosen speed
+  const makeCountdownClock = useCallback(() => {
+    const startTick = secToTick(getLoopStartSec(loopConfigRef.current), tab.tempoMap, tab.ppq);
+    return createCountdownClock(getBpmAtTick(startTick, tab.tempoMap) * speedRef.current, COUNTDOWN_BEATS);
+  }, [tab]);
+  const countdownClockRef = useRef(createCountdownClock(120, COUNTDOWN_BEATS));
 
   // Get current audio time (ref to avoid stale closure)
   const audioInputRef = useRef(audioInput);
@@ -177,142 +170,104 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
    * Main game loop - runs via requestAnimationFrame
    */
   const gameLoop = useCallback(() => {
-    const audioTime = audioInputRef.current.getCurrentTime();
-    const elapsedSec = audioTime - playStartTimeRef.current;
+    const audioInput = audioInputRef.current;
+    const audioTime = audioInput.getCurrentTime();
+    const speed = speedRef.current;
+    const loopConfig = loopConfigRef.current;
+    const loopStartSec = getLoopStartSec(loopConfig);
 
-    // Track recent pitch samples so we can resolve "pitch at onset" using a sample *after* the attack.
-    const currentPitch = audioInputRef.current.currentPitch;
-    if (currentPitch && currentPitch.timestampSec > lastPitchTimestampRef.current) {
-      pitchHistoryRef.current.push(currentPitch);
-      lastPitchTimestampRef.current = currentPitch.timestampSec;
-      if (pitchHistoryRef.current.length > 120) {
-        pitchHistoryRef.current.splice(0, pitchHistoryRef.current.length - 120);
-      }
-    }
+    // The song clock runs through the count-in too (before the start position),
+    // so notes scroll in and the first one isn't a surprise.
+    let songTimeSec = getSongTimeSec(audioTime, playStartTimeRef.current, speed);
 
     if (gameStateRef.current === 'countdown') {
-      // Discard any onset events during countdown so they don't get processed when play starts.
-      audioInputRef.current.drainOnsets();
-      pendingOnsetsRef.current = [];
-
-      const frame = countdownClock.getFrame(elapsedSec);
-      if (frame.isDone) {
-        // Countdown finished, start playing
-        gameStateRef.current = 'playing';
-        const speed = speedRef.current;
-        const loopStartSec = getLoopStartSec(loopConfigRef.current);
-        playStartTimeRef.current = getPlayStartTimeForSongTime(audioTime, loopStartSec, speed);
-
-        setUi((s) => ({
-          ...s,
-          gameState: 'playing',
-          countdownValue: 0,
-          beatActive: false,
-          currentTimeSec: loopStartSec,
-        }));
-      } else {
-        setUi((s) => ({ ...s, countdownValue: frame.countdownValue, beatActive: frame.beatActive }));
-      }
-
-      scheduleNextFrame();
-      return;
-    }
-
-    if (gameStateRef.current === 'playing') {
-      const speed = speedRef.current;
-      const loopConfig = loopConfigRef.current;
-      let songTimeSec = getSongTimeSec(audioTime, playStartTimeRef.current, speed);
-      const duration = tabDurationRef.current;
-
-      // Check for loop end (if looping is enabled)
-      if (loopConfig && shouldRestartLoop(loopConfig, songTimeSec)) {
-        // Discard any queued onsets so they don't "spill" into the loop restart.
-        audioInputRef.current.drainOnsets();
-
-        const restart = computeLoopRestart({
-          audioTimeSec: audioInputRef.current.getCurrentTime(),
-          loopConfig,
-          speed,
-        });
-        playStartTimeRef.current = restart.playStartTimeSec;
-        songTimeSec = restart.songTimeSec;
-
-        // Reset scoring + feedback for new loop iteration
-        scoringEngineRef.current.reset();
-        lastOnsetRef.current = null;
-        loopCountRef.current += 1;
-
+      const clock = countdownClockRef.current;
+      const frame = clock.getFrame(clock.countdownDurationSec - (loopStartSec - songTimeSec) / speed);
+      if (!frame.isDone) {
         setUi((s) => ({
           ...s,
           currentTimeSec: songTimeSec,
-          visibleNotes: [],
-          timeSinceLastOnsetSec: null,
-          lastOnsetMidi: null,
+          visibleNotes: getVisibleNotes(notesToScoreRef.current, songTimeSec, lookAheadRef.current / speed, LOOK_BEHIND_SEC),
+          countdownValue: frame.countdownValue,
+          beatActive: frame.beatActive,
         }));
-
         scheduleNextFrame();
         return;
       }
+      // Attacks queued during the count-in are kept: a first note played slightly
+      // early is still a hit, and anything earlier is outside the timing window.
+      gameStateRef.current = 'playing';
+      setUi((s) => ({ ...s, gameState: 'playing', countdownValue: 0, beatActive: false }));
+    }
 
-      // Check for song end (no loop or past loop bounds)
-      if (songTimeSec >= duration) {
-        gameStateRef.current = 'finished';
-        setUi((s) => ({
-          ...s,
-          gameState: 'finished',
-          currentTimeSec: duration,
-          visibleNotes: [],
-        }));
-        return; // Stop the loop
-      }
+    if (gameStateRef.current !== 'playing') return;
 
-      const detectedOnsets = drainDetectedOnsets({
-        audioInput: audioInputRef.current,
+    const scoring = scoringEngineRef.current;
+
+    if (loopConfig && shouldRestartLoop(loopConfig, songTimeSec)) {
+      // Move the song origin by exactly one loop so the beat never slips.
+      const loopLengthSec = loopConfig.endSec - loopConfig.startSec;
+      const passes = Math.ceil((songTimeSec - loopConfig.endSec + 1e-6) / loopLengthSec);
+      playStartTimeRef.current += (passes * loopLengthSec) / speed;
+      songTimeSec -= passes * loopLengthSec;
+      scoring.reset();
+      setUi((s) => ({ ...s, loopCount: s.loopCount + 1 }));
+    }
+
+    const inputOffsetSec = audioInput.inputOffsetSec;
+    const scoringDelaySec = getScoringDelaySec(inputOffsetSec, speed);
+    scoring.processAttacks({
+      attacks: toSongTime({
+        attacks: audioInput.drainNotes(),
         playStartTimeSec: playStartTimeRef.current,
         speed,
-        inputOffsetSec: audioInputRef.current.inputOffsetSec ?? 0,
-        recentPitches: pitchHistoryRef.current,
-        pendingOnsetsRef,
-        lastOnsetRef,
-      });
+        inputOffsetSec,
+      }),
+      allNotes: notesToScoreRef.current,
+      onPlayEvent: onPlayEventRef.current,
+    });
+    scoring.processMisses({
+      songTimeSec,
+      graceSec: scoringDelaySec,
+      allNotes: notesToScoreRef.current,
+      onPlayEvent: onPlayEventRef.current,
+    });
 
-      // Get visible notes with hit results and timestamps applied
-      const lookAhead = lookAheadRef.current;
-      const baseVisibleNotes = getVisibleNotes(
-        allNotesRef.current,
-        songTimeSec,
-        lookAhead / speed, // Adjust look-ahead by speed
-        LOOK_BEHIND_SEC
-      );
-
-      // Process scoring after we have the song clock (uses onset song times, not frame time)
-      scoringEngineRef.current.processDetectedOnsets({
-        detectedOnsets,
-        allNotes: allNotesRef.current,
-        onPlayEvent: onPlayEventRef.current,
-      });
-      scoringEngineRef.current.processMisses({
-        songTimeSec,
-        allNotes: allNotesRef.current,
-        onPlayEvent: onPlayEventRef.current,
-      });
-
-      const visibleNotes = scoringEngineRef.current.annotateVisibleNotes(baseVisibleNotes);
-      const onsetFeedback = getOnsetFeedback({ audioTimeSec: audioTime, lastOnsetRef });
-
+    // Let the last note be scored before finishing.
+    const duration = tabDurationRef.current;
+    const lastNoteSec = allNotesRef.current.at(-1)?.timeSec ?? 0;
+    const settledSec = lastNoteSec + DEFAULT_TIMING_TOLERANCES.okMs / 1000 + scoringDelaySec;
+    if (!loopConfig && songTimeSec >= duration && songTimeSec > settledSec) {
+      gameStateRef.current = 'finished';
       setUi((s) => ({
         ...s,
-        currentTimeSec: songTimeSec,
-        visibleNotes,
-        timeSinceLastOnsetSec: onsetFeedback.timeSinceLastOnsetSec,
-        lastOnsetMidi: onsetFeedback.lastOnsetMidi,
-        lastScoringMidi:
-          detectedOnsets.length > 0 ? detectedOnsets[detectedOnsets.length - 1].detectedMidi : s.lastScoringMidi,
+        gameState: 'finished',
+        currentTimeSec: duration,
+        visibleNotes: [],
+        scoreState: scoring.getScoreState(),
       }));
-
-      scheduleNextFrame();
+      return; // Stop the loop
     }
-  }, [countdownClock, scheduleNextFrame]);
+
+    const visibleNotes = scoring.annotateVisibleNotes(
+      getVisibleNotes(
+        allNotesRef.current,
+        songTimeSec,
+        lookAheadRef.current / speed, // Adjust look-ahead by speed
+        LOOK_BEHIND_SEC
+      )
+    );
+    const lastOnset = audioInput.lastOnset;
+    setUi((s) => ({
+      ...s,
+      currentTimeSec: Math.min(songTimeSec, duration),
+      visibleNotes,
+      scoreState: scoring.getScoreState(),
+      timeSinceLastOnsetSec: lastOnset ? audioTime - lastOnset.timestampSec : null,
+    }));
+
+    scheduleNextFrame();
+  }, [scheduleNextFrame]);
 
   useEffect(() => {
     gameLoopRef.current = gameLoop;
@@ -327,23 +282,20 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
       return;
     }
 
-    // Drop any queued onsets from idle so they don't count when starting.
-    audioInputRef.current.drainOnsets();
-    pendingOnsetsRef.current = [];
-    pitchHistoryRef.current = [];
-    lastPitchTimestampRef.current = -Infinity;
-
-    // Reset state
-    gameStateRef.current = 'countdown';
-    playStartTimeRef.current = audioInputRef.current.getCurrentTime();
-
-    // Reset scoring + feedback
+    // Drop anything played before starting.
+    audioInputRef.current.drainNotes();
     scoringEngineRef.current.reset();
-    lastOnsetRef.current = null;
-    loopCountRef.current = 0;
+    cancelAnimationFrame(rafIdRef.current);
 
-    // If loop is active, start at loop start time
+    // The song starts one count-in from now
     const startTime = getLoopStartSec(loopConfigRef.current);
+    countdownClockRef.current = makeCountdownClock();
+    playStartTimeRef.current = getPlayStartTimeForSongTime(
+      audioInputRef.current.getCurrentTime() + countdownClockRef.current.countdownDurationSec,
+      startTime,
+      speedRef.current
+    );
+    gameStateRef.current = 'countdown';
 
     setUi({
       gameState: 'countdown',
@@ -354,14 +306,14 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
       lookAheadSec: lookAheadRef.current,
       visibleNotes: [],
       loopConfig: loopConfigRef.current,
+      loopCount: 0,
+      scoreState: INITIAL_SCORE_STATE,
       timeSinceLastOnsetSec: null,
-      lastOnsetMidi: null,
-      lastScoringMidi: null,
     });
 
     // Start game loop
     scheduleNextFrame();
-  }, [scheduleNextFrame]);
+  }, [makeCountdownClock, scheduleNextFrame]);
 
   /**
    * Pause the game (works during playing or countdown)
@@ -373,9 +325,6 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
     gameStateRef.current = 'paused';
     pausedAtTimeRef.current = audioInputRef.current.getCurrentTime();
     cancelAnimationFrame(rafIdRef.current);
-    audioInputRef.current.drainOnsets();
-    pendingOnsetsRef.current = [];
-    lastOnsetRef.current = null;
 
     setUi((s) => ({
       ...s,
@@ -389,10 +338,8 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
   const resume = useCallback(() => {
     if (gameStateRef.current !== 'paused') return;
 
-    // Ignore onsets that occurred while paused.
-    audioInputRef.current.drainOnsets();
-    pendingOnsetsRef.current = [];
-    lastOnsetRef.current = null;
+    // Ignore anything played while paused.
+    audioInputRef.current.drainNotes();
 
     // Adjust start time to account for pause duration
     const resumeAtTimeSec = audioInputRef.current.getCurrentTime();
@@ -416,13 +363,7 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
   const stop = useCallback(() => {
     cancelAnimationFrame(rafIdRef.current);
     gameStateRef.current = 'idle';
-    audioInputRef.current.drainOnsets();
-    pendingOnsetsRef.current = [];
-
-    // Reset scoring + feedback
     scoringEngineRef.current.reset();
-    lastOnsetRef.current = null;
-    loopCountRef.current = 0;
 
     setUi({
       gameState: 'idle',
@@ -433,9 +374,9 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
       lookAheadSec: lookAheadRef.current,
       visibleNotes: [],
       loopConfig: loopConfigRef.current,
+      loopCount: 0,
+      scoreState: INITIAL_SCORE_STATE,
       timeSinceLastOnsetSec: null,
-      lastOnsetMidi: null,
-      lastScoringMidi: null,
     });
   }, []);
 
@@ -444,9 +385,13 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
    */
   const setSpeed = useCallback((speed: number) => {
     const clampedSpeed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed));
+    const atTimeSec =
+      gameStateRef.current === 'paused' ? pausedAtTimeRef.current : audioInputRef.current.getCurrentTime();
+    playStartTimeRef.current = rebaseForSpeed(atTimeSec, playStartTimeRef.current, speedRef.current, clampedSpeed);
     speedRef.current = clampedSpeed;
+    countdownClockRef.current = makeCountdownClock();
     setUi((s) => ({ ...s, speed: clampedSpeed }));
-  }, []);
+  }, [makeCountdownClock]);
 
   /**
    * Set look-ahead time
@@ -465,8 +410,8 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
     (sectionId: string | null) => {
       if (sectionId === null) {
         loopConfigRef.current = null;
-        loopCountRef.current = 0;
-        setUi((s) => ({ ...s, loopConfig: null }));
+        notesToScoreRef.current = allNotesRef.current;
+        setUi((s) => ({ ...s, loopConfig: null, loopCount: 0 }));
         return;
       }
 
@@ -477,8 +422,8 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
       }
 
       loopConfigRef.current = newLoopConfig;
-      loopCountRef.current = 0;
-      setUi((s) => ({ ...s, loopConfig: newLoopConfig }));
+      notesToScoreRef.current = getNotesToScore(allNotesRef.current, newLoopConfig);
+      setUi((s) => ({ ...s, loopConfig: newLoopConfig, loopCount: 0 }));
     },
     [tab]
   );
@@ -500,9 +445,6 @@ export function useGameEngine(config: GameEngineConfig): UseGameEngineReturn {
     ...ui,
     allNotes,
     duration: tabDuration,
-    scoreState: scoringEngineRef.current.getScoreState(),
-    lastHitResult: scoringEngineRef.current.getLastHitResult(),
-    loopCount: loopCountRef.current,
     start,
     pause,
     resume,

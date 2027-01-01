@@ -46,6 +46,12 @@ export function getPlayStartTimeForSongTime(audioTimeSec: number, songTimeSec: n
   return audioTimeSec - songTimeSec / speed;
 }
 
+/** Play-start time that keeps the song where it is when the speed changes. */
+export function rebaseForSpeed(audioTimeSec: number, playStartTimeSec: number, oldSpeed: number, newSpeed: number): number {
+  const songTimeSec = getSongTimeSec(audioTimeSec, playStartTimeSec, oldSpeed);
+  return getPlayStartTimeForSongTime(audioTimeSec, songTimeSec, newSpeed);
+}
+
 export function applyPauseToPlayStart(
   playStartTimeSec: number,
   pausedAtTimeSec: number,
